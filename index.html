@@ -165,6 +165,7 @@ for(let i=-NC;i<=NC;i++)for(let j=-NC;j<=NC;j++){const x=i*CS,z=j*CS;let ok=true
  if(i===0&&j===0)ok=false;cells.push({i,j,x,z,ok,b:null,crater:null,dist:Math.hypot(x,z)})}
 const unlocked=c=>c.dist<=UNL[G.expand];
 const lotOK=c=>c&&c.ok&&unlocked(c);
+const cellPaved=c=>!!c&&(G.paved||[]).some(q=>q[0]===c.i&&q[1]===c.j);
 /* ---------- helpers: textures & sprites ---------- */
 function ctex(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
 const dustTex=ctex(64,64,(g,w)=>{const r=g.createRadialGradient(32,32,2,32,32,30);r.addColorStop(0,'rgba(255,255,255,.95)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,w,w)});
@@ -389,7 +390,7 @@ function updateBuildings(sdt,dt){tickBake(dt);const sk=CL(CAM.d/46,.65,2.4);for(
 const lotGeo=new THREE.PlaneGeometry(4.3,4.3).rotateX(-Math.PI/2);
 const lotMat=new THREE.MeshBasicMaterial({map:lotTex,transparent:true,depthWrite:false,opacity:.9,polygonOffset:true,polygonOffsetFactor:-2,fog:false});
 const lots=new THREE.InstancedMesh(lotGeo,lotMat,cells.length);lots.frustumCulled=false;lots.count=0;lots.renderOrder=2;scene.add(lots);
-function refreshLots(){let n=0;const m=new THREE.Matrix4();for(const c of cells)if(lotOK(c)&&!c.b&&!c.reserved&&!(G.carsOn&&G.roadKey&&G.roadKey.has(c.i+','+c.j))){m.makeTranslation(c.x,LAND+.04,c.z);lots.setMatrixAt(n++,m)}lots.count=n;lots.instanceMatrix.needsUpdate=true}
+function refreshLots(){let n=0;const m=new THREE.Matrix4();for(const c of cells)if(lotOK(c)&&!c.b&&!c.reserved&&!cellPaved(c)&&!(G.carsOn&&G.roadKey&&G.roadKey.has(c.i+','+c.j))){m.makeTranslation(c.x,LAND+.04,c.z);lots.setMatrixAt(n++,m)}lots.count=n;lots.instanceMatrix.needsUpdate=true}
 const selMesh=new THREE.Mesh(new THREE.PlaneGeometry(4.9,4.9).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:ctex(128,128,(g)=>{g.strokeStyle='#ffd21a';g.lineWidth=14;g.beginPath();g.roundRect(8,8,112,112,22);g.stroke()}),transparent:true,depthWrite:false,depthTest:false,fog:false}));selMesh.visible=false;selMesh.renderOrder=5;scene.add(selMesh);
 const flagPole=new THREE.InstancedMesh(UG.cyl,matFor(0xf2f2f2),90),flagTop=new THREE.InstancedMesh(UG.box,new THREE.MeshLambertMaterial({}),90);flagPole.frustumCulled=flagTop.frustumCulled=false;scene.add(flagPole,flagTop);
 function placeFlags(){const r=UNL[G.expand]+1.2,m=new THREE.Matrix4(),q=new THREE.Quaternion(),p=new THREE.Vector3(),s=new THREE.Vector3(),c=new THREE.Color();let n=0;
@@ -564,6 +565,15 @@ function updFireworks(dt){if(G.fwT>0){G.fwT-=dt;fwCool-=dt;if(fwCool<=0&&G.fwT>0
  for(let i=fwRockets.length-1;i>=0;i--){const r=fwRockets[i];r.vy-=22*dt;r.y+=r.vy*dt;r.s.position.set(r.x,r.y,r.z);if(r.y>=r.h||r.vy<0){r.s.visible=false;burstFW(r.x,r.y,r.z,r.col);fwRockets.splice(i,1)}}}
 /* --- road network --- */
 function clearRoads(){while(roadGroup.children.length){const m=roadGroup.children.pop();roadGroup.remove(m);if(m.geometry)m.geometry.dispose()}}
+function paintPavedPaths(){if(G.carsOn)return;clearRoads();const parts=[];
+ for(const q of(G.paved||[])){const c=cellAtIJ(q[0],q[1]);if(!c||c.b||c.crater)continue;const x=c.x,z=c.z,i=c.i,j=c.j;
+  parts.push({g:'box',x,y:LAND+.02,z,w:4.6,h:.05,d:4.6,c:(i+j)&1?ROAD_ASP:ROAD_ASP2});
+  parts.push({g:'box',x,y:LAND+.04,z:z-2.2,w:4.6,h:.05,d:.55,c:SWCOL});parts.push({g:'box',x,y:LAND+.04,z:z+2.2,w:4.6,h:.05,d:.55,c:SWCOL});
+  parts.push({g:'box',x:x-2.2,y:LAND+.04,z,w:.55,h:.05,d:3.5,c:SWCOL});parts.push({g:'box',x:x+2.2,y:LAND+.04,z,w:.55,h:.05,d:3.5,c:SWCOL});
+  if((G.paved||[]).some(p=>p[0]===i+1&&p[1]===j)||(G.paved||[]).some(p=>p[0]===i-1&&p[1]===j)){for(let t=-1.4;t<=1.4;t+=1.2)parts.push({g:'box',x:x+t,y:LAND+.055,z,w:.5,h:.02,d:.1,c:LINECOL})}
+  else if((G.paved||[]).some(p=>p[0]===i&&p[1]===j+1)||(G.paved||[]).some(p=>p[0]===i&&p[1]===j-1)){for(let t=-1.4;t<=1.4;t+=1.2)parts.push({g:'box',x,y:LAND+.055,z:z+t,w:.1,h:.02,d:.5,c:LINECOL})}}
+ if(parts.length){const m=new THREE.Mesh(merge(parts).geo,bodyMat);m.receiveShadow=false;m.frustumCulled=false;roadGroup.add(m)}
+ if(typeof refreshLots==='function')refreshLots()}
 function markRoads(){const key=new Set();
  const tryMark=(i,j)=>{const c=cellAtIJ(i,j);if(c&&c.ok&&unlocked(c)&&!c.b&&!c.crater)key.add(rkey(i,j))};
  /* Thin street grid so most lots stay free for buildings, parks and decorations. */
@@ -801,7 +811,51 @@ function updAutoBuild(sdt){if(!G.started)return;updFood(sdt);if(!G.auto){checkMa
  if(G.needRoads&&G.carsOn&&typeof rebuildRoads==='function'){G.needRoads=false;rebuildRoads();refreshCars()}
  checkMapComplete()}
 function setAuto(on){G.auto=!!on;if(typeof updHud==='function')updHud()}
-
+function seedStarterTown(){
+ const lots=cells.filter(c=>lotOK(c)&&!c.b).sort((a,b)=>a.dist-b.dist||a.i-b.i||a.j-b.j);
+ if(!lots.length)return;
+ /* Short streets through the middle of the first ring, leaving most lots free. */
+ const paved=[];
+ for(const c of lots){if(paved.length>=6)break;if((c.i===0&&Math.abs(c.j)<=3)||(c.j===0&&Math.abs(c.i)<=3))paved.push(c)}
+ if(paved.length<4){for(const c of lots){if(paved.length>=5)break;if(!paved.includes(c)&&(c.i===1||c.j===1||c.i===-1||c.j===-1))paved.push(c)}}
+ G.paved=paved.map(c=>[c.i,c.j]);
+ const blocked=new Set(paved.map(c=>c.i+','+c.j));
+ const plan=[
+  {type:'house',lv:1,v:0,growT:12,stash:6},{type:'house',lv:1,v:3,growT:22,stash:5},
+  {type:'house',lv:2,v:1,growT:18,stash:8},{type:'house',lv:2,v:4,growT:28,stash:7},
+  {type:'house',lv:3,v:2,growT:20,stash:10},{type:'house',lv:3,v:5,growT:8,stash:9},
+  {type:'house',lv:4,v:0,top:0,stash:12},{type:'house',lv:4,v:2,top:1,stash:14},
+  {type:'farm',stash:8},{type:'farm',stash:7},{type:'farm',stash:6},
+  {type:'shop',stash:9},{type:'shop',stash:8},
+  {type:'park'},{type:'park'},
+  {type:'fire',stash:4},{type:'school',stash:6},{type:'tower',stash:10},
+  {type:'deco',kind:'fountain'},{type:'deco',kind:'playground'},{type:'deco',kind:'tree'},
+  {type:'deco',kind:'bench'},{type:'deco',kind:'flower'},{type:'deco',kind:'statue'}
+ ];
+ let pi=0,skip=0;
+ for(const c of lots){if(pi>=plan.length)break;if(blocked.has(c.i+','+c.j))continue;
+  /* Leave a few inner gaps so the player can still build near the center. */
+  if(skip<4&&c.dist<16&&(pi===3||pi===7||pi===11||pi===16)){skip++;continue}
+  const spec=plan[pi++];
+  addBuilding(spec.type,c,{done:true,lv:spec.lv||1,v:spec.v!==undefined?spec.v:(pi%6),top:spec.top||0,stash:spec.stash||0,growT:spec.growT||0,kind:spec.kind||null});
+ }
+ /* Residents already home, a few walking nearby. Farms get a few animals. */
+ let vis=0;
+ for(const b of G.bld){if(b.type!=='house'||b.state==='building')continue;
+  const want=b.lv===1?2:b.lv===2?2:b.lv===3?3:4;
+  moveIn(b,want);
+  for(const p of b.res){if(p.ghost)continue;const d=doorOf(b);p.x=d.x+R(-1.2,1.2);p.z=d.z+R(.2,1.6);p.state='wander';p.imm=false;p.free=false;p.hunger=R(0,.2);
+   if(p.hasBundle){p.g.remove(p.bundle);p.hasBundle=false}p.g.visible=true;p.hidden=false;vis++}}
+ const farms=G.bld.filter(b=>b.type==='farm'&&b.state==='done');
+ const kinds=['cow','chicken','sheep','pig'];
+ let ai=0;for(const f of farms){for(let k=0;k<3&&G.animals.length<10;k++){spawnAnimal(kinds[(ai++)%4],f.x+R(-3,3),f.z+R(-3,3),f,true)}}
+ G.food=28;G.year=1;G.yearT=0;G.carsOn=false;G.celeDone=false;G.mapCeleDone=false;G.auto=true;
+ if(typeof paintPavedPaths==='function')paintPavedPaths();
+ if(typeof rebakeStatic==='function')rebakeStatic(true);
+ if(typeof rebuildGlow==='function')rebuildGlow();
+ if(typeof refreshLots==='function')refreshLots();
+ if(typeof applyDay==='function')applyDay();
+}
 /* ---------- THUMBNAILS ---------- */
 const thumbs={};
 function makeThumbs(){const S=192,rt=new THREE.WebGLRenderTarget(S,S,{samples:4});rt.texture.colorSpace=THREE.SRGBColorSpace;const sc=new THREE.Scene();sc.add(new THREE.HemisphereLight(0xffffff,0x99aa77,1.5));const dl=new THREE.DirectionalLight(0xffffff,1.8);dl.position.set(5,10,7);sc.add(dl);
@@ -883,9 +937,9 @@ function load(){let d=null;try{d=JSON.parse(localStorage.getItem(SAVEKEY))}catch
  if(G.carsOn||G.year>=1000)unlockCars(false);
  return true}
 /* ---------- INIT ---------- */
-function startGame(){const had=load();HQ=cells.find(c=>c.i===0&&c.j===0).b;if(!had){G.builders=2;spawnBuilder(true);spawnBuilder(true);G.tut=true}
+function startGame(){const had=load();HQ=cells.find(c=>c.i===0&&c.j===0).b;if(!had){seedStarterTown();G.builders=2;spawnBuilder(true);spawnBuilder(true);G.tut=true}
  G.started=true;audio();music();$('title').style.display='none';$('ui').style.display='block';
- if(G.tut){$('hint').textContent='👆 Tap a green square to build!';$('hint').style.display='block'}applyDay();updHud()}
+ if(G.tut){$('hint').textContent=had?'👆 Tap a green square to build!':'🏡 Your town is ready! Tap a green square to add more, or let AUTO BUILD grow it.';$('hint').style.display='block'}applyDay();updHud()}
 {const hq=cells.find(c=>c.i===0&&c.j===0);addBuilding('hq',hq,{done:true});HQ=hq.b;placeFlags();refreshLots();applyDay()}
 makeThumbs();buildCards();
 $('play').onclick=()=>{G.people.length=0;startGame()};
@@ -900,7 +954,7 @@ function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last
  camUpdate(dt);updParts(dt);renderer.render(scene,cam)}
 requestAnimationFrame(frame);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});addEventListener('pagehide',save);
-window.TB={G,cells,cellAt,cellAtIJ,addBuilding,CAM,THREE,camera:cam,hAt,TY,TYPES,startGame,save,setSpeed,buy,showMenu,hideMenu,onTap,pickAt,LAND,collectAll,houseCap,incomeOf,startUpgrade,spawnVillager,spawnAnimal,moveIn,destroyAt,startWar,endWar,doExpand,scene,renderer,setYear,unlockCars,rebuildRoads,refreshCars,cars,YSEC,setAuto,planAuto,updAutoBuild,pickNeed,mapStats,celebrateMap,checkMapComplete,
+window.TB={G,cells,cellAt,cellAtIJ,addBuilding,CAM,THREE,camera:cam,hAt,TY,TYPES,startGame,save,setSpeed,buy,showMenu,hideMenu,onTap,pickAt,LAND,collectAll,houseCap,incomeOf,startUpgrade,spawnVillager,spawnAnimal,moveIn,destroyAt,startWar,endWar,doExpand,scene,renderer,setYear,unlockCars,rebuildRoads,refreshCars,cars,YSEC,setAuto,planAuto,updAutoBuild,pickNeed,mapStats,celebrateMap,checkMapComplete,seedStarterTown,
  screen(x,y,z){_v1.set(x,y,z).project(cam);return{x:(_v1.x+1)/2*innerWidth,y:(1-_v1.y)/2*innerHeight}}};
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 
